@@ -1,0 +1,6 @@
+{
+  "name": "twicebread",
+  "description": "Atmospheric profile hub for twicebread featuring Discord presence, YouTube showcase, Spotify listening deck, custom links, visual gallery, and live profile customization.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

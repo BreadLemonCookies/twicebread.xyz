@@ -1,0 +1,131 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable hardened helper primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Verified owner admin check (requires verified email matching runtime owner)
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'aryangirn12@gmail.com';
+    }
+
+    // Validation blueprint synced verbatim with firebase-blueprint.json GuestbookNote (visitor create)
+    function isValidGuestbookNoteCreate(data) {
+      return data.keys().hasAll(['authorHandle', 'message', 'createdAt'])
+        && data.keys().hasOnly(['authorHandle', 'message', 'createdAt'])
+        && data.authorHandle is string
+        && data.authorHandle.size() >= 1
+        && data.authorHandle.size() <= 32
+        && data.message is string
+        && data.message.size() >= 1
+        && data.message.size() <= 140
+        && data.createdAt is timestamp
+        && data.createdAt == request.time;
+    }
+
+    // Validation blueprint synced verbatim with firebase-blueprint.json GuestbookNote (updates)
+    function isValidNoteShape(data) {
+      return data.keys().hasAll(['authorHandle', 'message', 'createdAt'])
+        && data.keys().hasOnly(['authorHandle', 'message', 'createdAt', 'adminReply', 'adminRepliedAt', 'pinned', 'likesCount', 'ownerLiked'])
+        && data.authorHandle is string
+        && data.authorHandle.size() >= 1
+        && data.authorHandle.size() <= 32
+        && data.message is string
+        && data.message.size() >= 1
+        && data.message.size() <= 140
+        && data.createdAt is timestamp
+        && ('adminReply' in data) == ('adminRepliedAt' in data)
+        && (!('adminReply' in data) || (data.adminReply is string && data.adminReply.size() >= 1 && data.adminReply.size() <= 200))
+        && (!('adminRepliedAt' in data) || data.adminRepliedAt is timestamp)
+        && (!('pinned' in data) || data.pinned is bool)
+        && (!('likesCount' in data) || (data.likesCount is int && data.likesCount >= 0 && data.likesCount <= 1000000))
+        && (!('ownerLiked' in data) || data.ownerLiked is bool);
+    }
+
+    function isValidLikeDelta(newData, oldData) {
+      return ('likesCount' in newData)
+        && (
+          (!('likesCount' in oldData) && newData.likesCount == 1)
+          || (('likesCount' in oldData)
+            && (newData.likesCount == oldData.likesCount + 1
+              || (newData.likesCount == oldData.likesCount - 1 && newData.likesCount >= 0)))
+        );
+    }
+
+    // Validation blueprint synced verbatim with firebase-blueprint.json GuestbookSettings
+    function isValidGuestbookSettings(data) {
+      return data.keys().hasAll(['postingOpen', 'announcement', 'updatedAt'])
+        && data.keys().hasOnly(['postingOpen', 'announcement', 'updatedAt'])
+        && data.postingOpen is bool
+        && data.announcement is string
+        && data.announcement.size() <= 140
+        && data.updatedAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isPostingOpen() {
+      return !exists(/databases/$(database)/documents/settings/guestbook)
+        || get(/databases/$(database)/documents/settings/guestbook).data.postingOpen == true;
+    }
+
+    // Public guestbook notes (zero PII stored).
+    // Visitors may read/list up to 50 notes, create validated notes while open, and like/unlike (+-1).
+    // Only the verified owner admin may set ownerLiked, reply, pin/unpin, or delete notes.
+    match /notes/{noteId} {
+      allow get: if isValidId(noteId);
+      allow list: if request.query.limit != null && request.query.limit <= 50;
+      allow create: if isValidId(noteId)
+        && isValidGuestbookNoteCreate(incoming())
+        && isPostingOpen();
+      allow update: if isValidId(noteId)
+        && isValidNoteShape(incoming())
+        && incoming().authorHandle == existing().authorHandle
+        && incoming().message == existing().message
+        && incoming().createdAt == existing().createdAt
+        && (
+          (incoming().diff(existing()).affectedKeys().hasOnly(['likesCount'])
+            && isValidLikeDelta(incoming(), existing()))
+          || (isAdmin() && (
+            (incoming().diff(existing()).affectedKeys().hasOnly(['adminReply', 'adminRepliedAt'])
+              && (!('adminRepliedAt' in incoming()) || incoming().adminRepliedAt == request.time))
+            || incoming().diff(existing()).affectedKeys().hasOnly(['pinned'])
+            || incoming().diff(existing()).affectedKeys().hasOnly(['ownerLiked'])
+            || (incoming().diff(existing()).affectedKeys().hasOnly(['ownerLiked', 'likesCount'])
+              && isValidLikeDelta(incoming(), existing()))
+          ))
+        );
+      allow delete: if isAdmin() && isValidId(noteId);
+    }
+
+    // Public non-PII guestbook settings controlled exclusively by the verified owner admin.
+    match /settings/{settingsId} {
+      allow get: if settingsId == 'guestbook';
+      allow list: if false;
+      allow create, update: if isAdmin()
+        && settingsId == 'guestbook'
+        && isValidGuestbookSettings(incoming());
+      allow delete: if false;
+    }
+  }
+}

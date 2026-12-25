@@ -1,0 +1,84 @@
+{
+  "entities": {
+    "GuestbookNote": {
+      "title": "GuestbookNote",
+      "description": "A public note left by any visitor on the profile guestbook wall. Visitors may like/unlike notes (+-1); only the verified owner may reply, pin, mark ownerLiked, or delete notes.",
+      "type": "object",
+      "properties": {
+        "authorHandle": {
+          "type": "string",
+          "description": "Public display handle chosen by the note author.",
+          "minLength": 1,
+          "maxLength": 32
+        },
+        "message": {
+          "type": "string",
+          "description": "Public note text posted to the guestbook wall.",
+          "minLength": 1,
+          "maxLength": 140
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned Firestore Timestamp equal to request.time on creation."
+        },
+        "adminReply": {
+          "type": "string",
+          "description": "Optional owner reply displayed beneath the guestbook note.",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "adminRepliedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned Firestore Timestamp for when the owner replied."
+        },
+        "pinned": {
+          "type": "boolean",
+          "description": "Optional flag set by the owner to pin a note to the top of the guestbook."
+        },
+        "likesCount": {
+          "type": "integer",
+          "description": "Total like count on the note, updated strictly in +-1 increments."
+        },
+        "ownerLiked": {
+          "type": "boolean",
+          "description": "Flag controlled strictly by the verified owner admin to show an owner-liked badge next to the author handle."
+        }
+      },
+      "required": ["authorHandle", "message", "createdAt"]
+    },
+    "GuestbookSettings": {
+      "title": "GuestbookSettings",
+      "description": "Owner-controlled configuration for the public guestbook wall.",
+      "type": "object",
+      "properties": {
+        "postingOpen": {
+          "type": "boolean",
+          "description": "Whether visitors may currently post new notes to the guestbook."
+        },
+        "announcement": {
+          "type": "string",
+          "description": "Optional owner notice displayed above the guestbook wall.",
+          "maxLength": 140
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server-assigned Firestore Timestamp equal to request.time on update."
+        }
+      },
+      "required": ["postingOpen", "announcement", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/notes/{noteId}": {
+      "schema": { "$ref": "#/entities/GuestbookNote" },
+      "description": "Public guestbook notes with +-1 public likes. Only the verified owner admin may set ownerLiked, reply, pin/unpin, or delete notes."
+    },
+    "/settings/{settingsId}": {
+      "schema": { "$ref": "#/entities/GuestbookSettings" },
+      "description": "Public non-PII guestbook settings (/settings/guestbook). Writable only by the verified owner admin."
+    }
+  }
+}
